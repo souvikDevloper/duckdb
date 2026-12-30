@@ -79,13 +79,24 @@ struct ICUDateTrunc : public ICUDateFunc {
 		TruncMinuteInternal(calendar, micros);
 	}
 
-	static void TruncHour(Calendar *calendar, uint64_t &micros) {
+	static void TruncHourInternal(Calendar *calendar, uint64_t &micros) {
 		TruncMinuteInternal(calendar, micros);
 		calendar->Set(CAL_MINUTE, 0);
 	}
 
+	static void TruncHour(Calendar *calendar, uint64_t &micros) {
+		const auto millis = calendar->GetTime();
+		TruncHourInternal(calendar, micros);
+		//	An hour that occurs twice resolves to its latter occurrence, which is wrong for a time in the former one.
+		if (calendar->GetTime() > millis) {
+			calendar->SetTime(millis);
+			PreserveOffsets(calendar);
+			TruncHourInternal(calendar, micros);
+		}
+	}
+
 	static void TruncDay(Calendar *calendar, uint64_t &micros) {
-		TruncHour(calendar, micros);
+		TruncHourInternal(calendar, micros);
 		calendar->Set(CAL_HOUR_OF_DAY, 0);
 	}
 

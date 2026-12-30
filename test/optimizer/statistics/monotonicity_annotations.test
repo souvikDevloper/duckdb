@@ -178,7 +178,7 @@ SELECT count(*) FROM ds WHERE date_sub('day', x, TIMESTAMPTZ '2023-11-06 01:30:0
 ----
 1
 
-# ICU date_diff truncates to the local hour first, which moves backwards when the clocks go back two hours
+# ICU date_diff truncates to the local hour first, which repeats when the clocks go back two hours
 statement ok
 SET TimeZone='Antarctica/Troll';
 
@@ -188,7 +188,7 @@ CREATE TABLE dd AS SELECT * FROM (VALUES (TIMESTAMPTZ '2023-10-29 00:55:00+00'),
 query I
 SELECT date_diff('hour', TIMESTAMPTZ '2023-10-28 22:00:00+00', x) FROM dd ORDER BY x;
 ----
-4
+2
 3
 4
 

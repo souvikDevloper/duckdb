@@ -1,0 +1,82 @@
+# name: test/sql/function/timestamp/test_icu_date_trunc_repeated_hour.test
+# description: date_trunc and date_diff by hour with a time zone when a local hour occurs twice
+# group: [timestamp]
+
+require icu
+
+statement ok
+SET Calendar='gregorian'
+
+statement ok
+SET TimeZone='America/New_York'
+
+query II
+SELECT ts, date_trunc('hour', ts)
+FROM (VALUES
+	(TIMESTAMPTZ '2024-11-03 00:30:00-04'),
+	(TIMESTAMPTZ '2024-11-03 01:00:00-04'),
+	(TIMESTAMPTZ '2024-11-03 01:59:59.999999-04'),
+	(TIMESTAMPTZ '2024-11-03 01:00:00-05'),
+	(TIMESTAMPTZ '2024-11-03 01:30:00-05'),
+	(TIMESTAMPTZ '2024-11-03 02:30:00-05')
+) t(ts)
+ORDER BY ts
+----
+2024-11-03 00:30:00-04	2024-11-03 00:00:00-04
+2024-11-03 01:00:00-04	2024-11-03 01:00:00-04
+2024-11-03 01:59:59.999999-04	2024-11-03 01:00:00-04
+2024-11-03 01:00:00-05	2024-11-03 01:00:00-05
+2024-11-03 01:30:00-05	2024-11-03 01:00:00-05
+2024-11-03 02:30:00-05	2024-11-03 02:00:00-05
+
+query I
+SELECT date_trunc('hour', TIMESTAMPTZ_NS '2024-11-03 01:30:00.123456789-04')
+----
+2024-11-03 01:00:00-04
+
+# the two occurrences are different hours
+query III
+SELECT date_diff('hour', TIMESTAMPTZ '2024-11-03 01:30:00-04', TIMESTAMPTZ '2024-11-03 01:30:00-05'),
+       date_diff('hour', TIMESTAMPTZ '2024-11-03 00:30:00-04', TIMESTAMPTZ '2024-11-03 01:30:00-04'),
+       date_diff('hour', TIMESTAMPTZ '2024-11-03 01:00:00-04', TIMESTAMPTZ '2024-11-03 01:59:00-04')
+----
+1	1	0
+
+# a day that starts with a repeated midnight is still one day
+statement ok
+SET TimeZone='America/Havana'
+
+query III
+SELECT ts, date_trunc('hour', ts), date_trunc('day', ts)
+FROM (VALUES (TIMESTAMPTZ '2024-11-03 00:30:00-04'), (TIMESTAMPTZ '2024-11-03 00:30:00-05')) t(ts)
+ORDER BY ts
+----
+2024-11-03 00:30:00-04	2024-11-03 00:00:00-04	2024-11-03 00:00:00-05
+2024-11-03 00:30:00-05	2024-11-03 00:00:00-05	2024-11-03 00:00:00-05
+
+# only the second half of the hour is repeated, so both occurrences start at the same time
+statement ok
+SET TimeZone='Australia/Lord_Howe'
+
+query II
+SELECT ts, date_trunc('hour', ts)
+FROM (VALUES (TIMESTAMPTZ '2024-04-07 01:40:00+11'), (TIMESTAMPTZ '2024-04-07 01:40:00+10:30')) t(ts)
+ORDER BY ts
+----
+2024-04-07 01:40:00+11	2024-04-07 01:00:00+11
+2024-04-07 01:40:00+10:30	2024-04-07 01:00:00+11
+
+# an hour never starts after the time that is truncated
+foreach tz America/New_York America/Havana Europe/London Australia/Lord_Howe Asia/Kathmandu
+
+statement ok
+SET TimeZone='{tz}'
+
+query I
+SELECT count(*)
+FROM range(TIMESTAMPTZ '2024-01-01 00:00:00+00', TIMESTAMPTZ '2025-01-01 00:00:00+00', INTERVAL '10 minutes') r(ts)
+WHERE date_trunc('hour', ts) > ts OR ts - date_trunc('hour', ts) >= INTERVAL '90 minutes'
+----
+0
+
+endloop
